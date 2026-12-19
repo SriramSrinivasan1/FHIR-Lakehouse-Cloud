@@ -6,7 +6,7 @@
 ![Amazon Athena](https://img.shields.io/badge/Amazon%20Athena-SQL-8C4FFF)
 ![Streamlit](https://img.shields.io/badge/Streamlit-UI-FF4B4B?logo=streamlit&logoColor=white)
 
-A cloud pipeline that takes raw patient records, cleans them automatically, and lets anyone ask questions about the patient population in plain English, like *"What percentage of hypertension patients are on Lisinopril?"*, and get an answer in seconds.
+An end-to-end cloud pipeline that takes raw patient records, cleans them automatically, and lets anyone ask questions about the patient population in plain English, like *"What percentage of hypertension patients are on Lisinopril?"*, and get an answer in seconds.
 
 **112 synthetic patients · 3,418 diagnoses · 3,221 prescriptions · 34,024 lab & vital readings**
 
