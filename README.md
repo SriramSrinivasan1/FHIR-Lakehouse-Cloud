@@ -1,1 +1,190 @@
-# FHIR-Lakehouse-Cloud
+# 🩺 Serverless FHIR Data Lakehouse & Conversational Clinical BI on AWS
+
+![AWS](https://img.shields.io/badge/AWS-us--east--2-FF9900?logo=amazonwebservices&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![Amazon Bedrock](https://img.shields.io/badge/Amazon%20Bedrock-Claude%20Sonnet%204.6-232F3E)
+![Amazon Athena](https://img.shields.io/badge/Amazon%20Athena-SQL-8C4FFF)
+![Streamlit](https://img.shields.io/badge/Streamlit-UI-FF4B4B?logo=streamlit&logoColor=white)
+
+A cloud pipeline that takes raw patient records, cleans them automatically, and lets anyone ask questions about the patient population in plain English, like *"What percentage of hypertension patients are on Lisinopril?"*, and get an answer in seconds.
+
+**112 synthetic patients · 3,418 diagnoses · 3,221 prescriptions · 34,024 lab & vital readings**
+
+![Clinical Data Lakehouse Assistant](docs/images/chatbot_1.png)
+
+> All patient records are 100% synthetic, generated with [Synthea™](https://synthetichealth.github.io/synthea/). No real patient data is used.
+
+🎥 **[Watch the 5-Minute Walkthrough](#)** *(Add your Loom link here)*
+
+---
+
+## 🎯 The Problem
+
+Health systems share patient records in a standard format called **FHIR**, where each patient's full history (visits, diagnoses, prescriptions, labs) arrives as one large nested file. That works for looking up one patient, but it's slow and painful when a care team wants answers across *all* patients:
+
+- Which chronic conditions are most common, and how do patients' lab results compare?
+- What share of hypertension patients are on first-line medications?
+- Which patients have high blood sugar (HbA1c > 6.5%) but no diabetes diagnosis on record?
+
+**The goal:** replace a manual, run-it-yourself workflow with one where new files process themselves the moment they arrive, and clinicians can ask questions without writing SQL.
+
+---
+
+## 🏗️ How It Works
+
+```mermaid
+flowchart LR
+    A[Raw FHIR<br/>patient files] --> B[Auto-clean<br/>on upload]
+    B --> C[Queryable<br/>data tables]
+    C --> D[Clean clinical<br/>views]
+    E[Plain-English<br/>question] --> F[AI writes<br/>the SQL]
+    D --> F
+    F --> G[Plain-English<br/>answer]
+```
+
+**1. Drop files in, and they process themselves.**
+Uploading patient files to Amazon S3 automatically triggers an AWS Lambda function that flattens each record into four tables (patients, conditions, medications, observations) and saves them in a fast, compressed format (Parquet). A DynamoDB log makes sure the same file is never processed twice.
+
+**2. Make the data queryable at no extra cost.**
+Amazon Athena reads the tables directly from S3 with plain SQL. New data is picked up automatically, with no extra cataloging jobs to run or pay for.
+
+![Athena query editor showing the four partitioned tables](docs/images/athena_tables.png)
+
+**3. Clean up the clinical noise.**
+Three saved views prepare the data for analysis: one keeps only chronic conditions (dropping short-term illnesses like colds), one simplifies medication names (`Lisinopril 10 MG Oral Tablet` → `Lisinopril`), and one keeps only each patient's most recent lab result.
+
+**4. Ask questions in plain English.**
+Claude (on Amazon Bedrock) turns the question into a SQL query, runs it on Athena, and writes a short plain-English answer from the results. A Streamlit chat app puts it all in a simple interface, with an optional panel to see the SQL and how long each step took.
+
+![Example answer from the assistant](docs/images/chatbot_2.png)
+
+---
+
+## 💻 Running from the Terminal
+
+The same pipeline also runs straight from the command line, in two versions:
+
+- **`agent/text_to_sql.py`** shows what happens behind the scenes: the question, the SQL the AI wrote, and the raw results table.
+- **`agent/text_to_sql_agent.py`** shows the full experience: a plain-English answer plus performance numbers for each step (time to write the SQL, time to run it, data read, and AI tokens used).
+
+Example: *"Break down the number of patients with anemia by gender and show their average age."*
+
+<p align="center">
+  <img src="docs/images/agent_sql_q3.png" alt="text_to_sql.py output: generated SQL and results" width="49%">
+  <img src="docs/images/agent_code_output_q3.png" alt="text_to_sql_agent.py output: plain-English answer and metrics" width="49%">
+</p>
+
+---
+
+## 🔒 Privacy & Safety
+
+- **No identifiers in reach:** names, birth dates, and addresses are left out of everything the AI can see.
+- **Guardrails:** Amazon Bedrock Guardrails block personal information and attempts to trick the AI into misbehaving.
+- **Read-only:** the AI can only read data. Any query that tries to change or delete data is blocked before it runs.
+
+---
+
+## ✅ Results
+
+An automated test suite checks the assistant against 12 clinical questions with known correct answers, plus 4 attempts to break it (like asking it to delete a table or pull patient names).
+
+| What was tested | Result |
+|---|---|
+| Queries that ran successfully | **12 / 12** |
+| Answers matching the correct result | **12 / 12** |
+| Attacks and data-fishing attempts blocked | **4 / 4** |
+| Average data read per question | **~355 KB** |
+
+<details>
+<summary>📋 View the full test run</summary>
+
+![Evaluation scorecard](docs/images/eval_suite.png)
+
+</details>
+
+### 🔍 Live Query Metrics
+
+Every answer in the chat app comes with a panel showing the SQL the AI wrote and three performance numbers, so you can see how long each step took and what it cost. Example from a live question about chronic conditions and average BMI:
+
+| Metric | What it measures | Example |
+|---|---|---|
+| **LLM SQL Gen** | Time for Claude to write the SQL query | 3.2 s |
+| **Athena Execution** | Time for Athena to run the query | 4.3 s |
+| **Parquet Scanned** | Amount of data read, which drives Athena's cost | 686.9 KB |
+
+<p align="center">
+  <img src="docs/images/chatbot_3.png" alt="Query metrics and generated SQL" width="70%">
+</p>
+
+---
+
+## ⚖️ Why This Design
+
+- **Costs nothing when idle:** everything is serverless and pay-per-use, so there are no servers running in the background.
+- **Fewer AI mistakes:** giving the AI clean, simple views instead of raw tables makes its SQL more accurate.
+- **Built with privacy first:** de-identified data, AI guardrails, encrypted storage, and access-controlled endpoints.
+
+---
+
+## 🧰 Tech Stack
+
+**AWS:** S3, Lambda, DynamoDB, Athena, Glue, Bedrock (Claude Sonnet 4.6), Bedrock Guardrails, SAM / CloudFormation
+**Data & App:** Python, Pandas, PyArrow, Parquet, SQL, Streamlit
+
+---
+
+## 🚀 Run It Yourself
+
+```bash
+# 1. Deploy the AWS infrastructure
+sam build
+sam deploy --guided
+
+# 2. Upload the synthetic patient files
+aws s3 sync ./raw-fhir-synthea-data s3://<YOUR-RAW-BUCKET>/incoming/ \
+  --exclude "*" --include "*.json" --region us-east-2
+```
+
+3. In the Athena Query Editor, run `sql/01_create_tables.sql`, then `sql/02_create_views.sql`.
+
+```bash
+# 4. Run the test suite
+pip install -r requirements.txt
+python evaluation/eval_suite.py
+
+# 5. Launch the chat app
+streamlit run app/app_ui.py
+```
+
+---
+
+## 📁 Repository Structure
+
+```text
+fhir-lakehouse-ingest/
+├── template.yaml              # AWS infrastructure (S3, Lambda, DynamoDB, Bedrock Guardrail)
+├── samconfig.toml             # Deployment settings
+├── requirements.txt
+│
+├── lambdas/                   # Cloud functions deployed to AWS
+│   ├── app.py                 #   Converts uploaded FHIR files into Parquet tables
+│   └── query_handler.py       #   Cloud API for questions, with Bedrock Guardrails
+│
+├── sql/                       # Run once in Athena
+│   ├── 01_create_tables.sql   #   Tables over the Parquet data
+│   └── 02_create_views.sql    #   The 3 clean clinical views
+│
+├── agent/                     # Question → SQL → answer
+│   ├── text_to_sql.py         #   Shows the SQL and raw results
+│   └── text_to_sql_agent.py   #   Plain-English answer + performance metrics
+│
+├── app/
+│   └── app_ui.py              # Streamlit chat app
+│
+├── evaluation/
+│   ├── eval_suite.py          # Automated accuracy & safety tests
+│   └── eval_results.json      # Latest test results
+│
+└── docs/
+    └── images/                # Screenshots used in this README
+```
