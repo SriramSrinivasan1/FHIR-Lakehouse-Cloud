@@ -128,7 +128,7 @@ Every answer in the chat app comes with a panel showing the SQL the AI wrote and
  
 ## 🧰 Tech Stack
  
-**AWS:** S3, Lambda, DynamoDB, Athena, Glue, Bedrock (Claude Sonnet 4.6), Bedrock Guardrails, SAM / CloudFormation
+**AWS:** S3, Lambda, DynamoDB, Athena, Glue, Bedrock (Claude Sonnet 4.6), Bedrock Guardrails, SAM / CloudFormation <br>
 **Data & App:** Python, Pandas, PyArrow, Parquet, SQL, Streamlit
  
 ---
