@@ -1,5 +1,11 @@
 # 🩺 Ask Your Patient Data: AI-Powered Clinical Analytics on AWS
 
+![AWS](https://img.shields.io/badge/AWS-us--east--2-FF9900?logo=amazonwebservices&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![Amazon Bedrock](https://img.shields.io/badge/Amazon%20Bedrock-Claude%20Sonnet%204.6-232F3E)
+![Amazon Athena](https://img.shields.io/badge/Amazon%20Athena-SQL-8C4FFF)
+![Streamlit](https://img.shields.io/badge/Streamlit-UI-FF4B4B?logo=streamlit&logoColor=white)
+ 
 A cloud pipeline that takes raw patient records, cleans them automatically, and lets anyone ask questions about the patient population in plain English, like *"What percentage of hypertension patients are on Lisinopril?"*, and get an answer in seconds.
  
 **112 synthetic patients · 3,418 diagnoses · 3,221 prescriptions · 34,024 lab & vital readings**
@@ -122,7 +128,7 @@ Every answer in the chat app comes with a panel showing the SQL the AI wrote and
  
 ## 🧰 Tech Stack
  
-**AWS:** S3, Lambda, DynamoDB, Athena, Glue, Bedrock (Claude Sonnet 4.6), Bedrock Guardrails, SAM / CloudFormation <br>
+**AWS:** S3, Lambda, DynamoDB, Athena, Glue, Bedrock (Claude Sonnet 4.6), Bedrock Guardrails, SAM / CloudFormation
 **Data & App:** Python, Pandas, PyArrow, Parquet, SQL, Streamlit
  
 ---
@@ -134,7 +140,7 @@ Every answer in the chat app comes with a panel showing the SQL the AI wrote and
 - An **AWS account**, with access to **Claude Sonnet 4.6** turned on in Amazon Bedrock (region `us-east-2`)
 - The **AWS CLI**, signed in to your account (`aws configure`), and the **AWS SAM CLI**
 - **Python 3.12**
-- Synthetic patient files from [Synthea](https://synthetichealth.github.io/synthea/) (FHIR R4 JSON)
+- Synthetic patient files in FHIR R4 JSON format. The `sample data/` folder has 5 ready to try, or you can generate more with [Synthea](https://synthetichealth.github.io/synthea/)
  
 ### Setup (one time)
  
@@ -147,12 +153,14 @@ sam deploy --guided
  
 When it finishes, note the bucket names printed under **Outputs**.
  
-**2. Upload the patient files.** Each file is processed automatically as it lands.
+**2. Upload the patient files.** Each file is processed automatically as it lands. To try it with the 5 sample patients:
  
 ```bash
-aws s3 sync ./raw-fhir-synthea-data s3://<YOUR-RAW-BUCKET>/incoming/ \
+aws s3 sync "./sample data" s3://<YOUR-RAW-BUCKET>/incoming/ \
   --exclude "*" --include "*.json" --region us-east-2
 ```
+ 
+To load your own Synthea files instead, swap `"./sample data"` for the folder they're in.
  
 **3. Create the tables and views.** Open `sql/01_create_tables.sql`, replace every `<YOUR-ACCOUNT-ID>` with your 12-digit AWS account ID, and run it in the Athena Query Editor. Then run `sql/02_create_views.sql`.
  
@@ -180,6 +188,7 @@ To ask your own questions in the terminal, edit the `sample_questions` list at t
 | If you want to... | Start with |
 |---|---|
 | See it working | The screenshots above, or `app/app_ui.py` |
+| See what the raw input looks like | Any file in `sample data/` (one patient's full history per file) |
 | Understand the data pipeline | `template.yaml` and `lambdas/app.py` |
 | See how the data is cleaned | `sql/02_create_views.sql` |
 | See how questions become SQL | `agent/text_to_sql_agent.py` |
@@ -213,6 +222,8 @@ fhir-lakehouse-ingest/
 ├── evaluation/
 │   ├── eval_suite.py          # Automated accuracy & safety tests
 │   └── eval_results.json      # Latest test results
+│
+├── sample data/               # 5 synthetic Synthea patient files (FHIR R4 JSON) to try the pipeline
 │
 └── docs/                      # Screenshots used in this README
     ├── chatbot demo output/
