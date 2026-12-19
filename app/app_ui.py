@@ -10,7 +10,23 @@ WHAT IT DOES:
 
 import pandas as pd
 import streamlit as st
-from text_to_sql_agent import generate_sql, run_athena_query, summarize_results
+import sys
+from pathlib import Path
+
+# Lets this file import from the agent/ folder when run from anywhere
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+
+# On Streamlit Community Cloud there is no `aws configure` login, so AWS keys come
+# from the app's Secrets settings instead. Locally, with no secrets file, this is
+# skipped and boto3 uses your normal AWS login. Must run before the agent import.
+import os
+try:
+    for _key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_DEFAULT_REGION", "ATHENA_OUTPUT_LOCATION"):
+        if _key in st.secrets:
+            os.environ[_key] = str(st.secrets[_key])
+except Exception:
+    pass
+from agent.text_to_sql_agent import generate_sql, run_athena_query, summarize_results
 
 # 1. Page Configuration
 st.set_page_config(
