@@ -1,0 +1,236 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Serverless Event-Driven FHIR Data Lakehouse + Conversational Text-to-SQL AI
+  with Amazon Bedrock PII/PHI Guardrails (us-east-2).
+
+# ==============================================================================
+# PARAMETERS: Configurable deployment variables passed during `sam deploy`
+# ==============================================================================
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    Description: Deployment environment tag (e.g., dev, prod)
+
+Resources:
+  # ============================================================================
+  # 1. RAW LANDING ZONE (S3 Bucket for Incoming FHIR JSON Bundles)
+  # Stores raw Synthea JSON files; blocks all public internet access and
+  # encrypts files at rest using AES-256 server-side encryption.
+  # ============================================================================
+  RawFhirBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'fhir-lakehouse-raw-${EnvironmentName}-${AWS::AccountId}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  # ============================================================================
+  # 2. CURATED ANALYTICS ZONE (S3 Bucket for Partitioned Parquet & Athena Results)
+  # Stores flattened, Hive-partitioned Parquet tables (`patients/`, `conditions/`,
+  # `observations/`, `medications/`) plus Amazon Athena query result CSVs.
+  # ============================================================================
+  CuratedLakehouseBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'fhir-lakehouse-curated-${EnvironmentName}-${AWS::AccountId}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  # ============================================================================
+  # 3. IDEMPOTENCY & AUDIT TABLE (DynamoDB ETag Tracking)
+  # Tracks every ingested file's object_key + MD5 ETag fingerprint and status
+  # (`SUCCEEDED`/`FAILED`) using pay-per-request billing ($0.00 when idle).
+  # ============================================================================
+  IngestAuditTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'fhir-ingest-audit-${EnvironmentName}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: object_key
+          AttributeType: S
+        - AttributeName: etag
+          AttributeType: S
+      KeySchema:
+        - AttributeName: object_key
+          KeyType: HASH
+        - AttributeName: etag
+          KeyType: RANGE
+
+  # ============================================================================
+  # 4. EVENT-DRIVEN FHIR PARSER LAMBDA (JSON -> Partitioned Parquet)
+  # Automatically wakes up whenever a `.json` file lands in `incoming/`, flattens
+  # clinical records with Pandas/PyArrow, and writes Parquet files to S3.
+  # ============================================================================
+  FhirParserFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'fhir-bundle-parser-${EnvironmentName}'
+      CodeUri: lambdas/
+      Handler: app.lambda_handler
+      Runtime: python3.12
+      Timeout: 60
+      MemorySize: 512
+      # AWS-managed layer providing precompiled pandas & pyarrow libraries
+      Layers:
+        - !Sub 'arn:aws:lambda:${AWS::Region}:336392948345:layer:AWSSDKPandas-Python312:13'
+      Environment:
+        Variables:
+          CURATED_BUCKET: !Ref CuratedLakehouseBucket
+          AUDIT_TABLE: !Ref IngestAuditTable
+      # Least-privilege IAM permissions scoped strictly to this pipeline's resources
+      Policies:
+        - S3ReadPolicy:
+            BucketName: !Sub 'fhir-lakehouse-raw-${EnvironmentName}-${AWS::AccountId}'
+        - S3WritePolicy:
+            BucketName: !Ref CuratedLakehouseBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref IngestAuditTable
+      # S3 Event Notification trigger scoped to `incoming/*.json`
+      Events:
+        FhirJsonUploadEvent:
+          Type: S3
+          Properties:
+            Bucket: !Ref RawFhirBucket
+            Events: s3:ObjectCreated:*
+            Filter:
+              S3Key:
+                Rules:
+                  - Name: prefix
+                    Value: incoming/
+                  - Name: suffix
+                    Value: .json
+
+  # CloudWatch Log Group with 7-day retention to avoid indefinite log storage fees
+  FhirParserLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/fhir-bundle-parser-${EnvironmentName}'
+      RetentionInDays: 7
+
+  # ============================================================================
+  # 5. AMAZON BEDROCK GUARDRAIL (PII/PHI & Prompt Injection Shield)
+  # Scans prompts and model outputs to block direct patient identifiers
+  # (Names, SSNs, Addresses, Emails, Phone Numbers) and jailbreak attempts.
+  # ============================================================================
+  ClinicalLakehouseGuardrail:
+    Type: AWS::Bedrock::Guardrail
+    Properties:
+      Name: !Sub 'fhir-clinical-guardrail-${EnvironmentName}'
+      Description: Blocks PII/PHI exposure and prompt injection attacks for Text-to-SQL
+      BlockedInputMessaging: 'Your request was blocked by clinical privacy and safety guardrails (PII/PHI or unsafe instruction detected).'
+      BlockedOutputsMessaging: 'The generated response was blocked because it contained sensitive information.'
+      ContentPolicyConfig:
+        FiltersConfig:
+          - Type: PROMPT_ATTACK
+            InputStrength: HIGH
+            OutputStrength: NONE
+      SensitiveInformationPolicyConfig:
+        PiiEntitiesConfig:
+          - Type: NAME
+            Action: BLOCK
+          - Type: US_SOCIAL_SECURITY_NUMBER
+            Action: BLOCK
+          - Type: PHONE
+            Action: BLOCK
+          - Type: EMAIL
+            Action: BLOCK
+          - Type: ADDRESS
+            Action: BLOCK
+          - Type: US_INDIVIDUAL_TAX_IDENTIFICATION_NUMBER
+            Action: BLOCK
+
+  # Immutable version snapshot required when invoking a Guardrail via Bedrock API
+  ClinicalLakehouseGuardrailVersion:
+    Type: AWS::Bedrock::GuardrailVersion
+    Properties:
+      GuardrailIdentifier: !Ref ClinicalLakehouseGuardrail
+      Description: Production v1 guardrail for clinical Text-to-SQL
+
+  # ============================================================================
+  # 6. TEXT-TO-SQL LAMBDA ENDPOINT (Serverless Conversational BI Microservice)
+  # Hosts `query_handler.py` behind an IAM-authenticated HTTPS Function URL
+  # so any authorized frontend can ask clinical questions in plain English.
+  # ============================================================================
+  TextToSqlFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub 'fhir-text-to-sql-${EnvironmentName}'
+      CodeUri: lambdas/
+      Handler: query_handler.lambda_handler
+      Runtime: python3.12
+      Timeout: 60
+      MemorySize: 256
+      # AuthType: AWS_IAM prevents unauthorized public internet access
+      FunctionUrlConfig:
+        AuthType: AWS_IAM
+      Environment:
+        Variables:
+          GLUE_DATABASE: fhir_lakehouse_dev
+          ATHENA_OUTPUT_LOCATION: !Sub 's3://${CuratedLakehouseBucket}/athena-query-results/'
+          MODEL_ID: us.anthropic.claude-sonnet-4-6
+          GUARDRAIL_ID: !Ref ClinicalLakehouseGuardrail
+          GUARDRAIL_VERSION: !GetAtt ClinicalLakehouseGuardrailVersion.Version
+      Policies:
+        # Allows Athena to write query result CSVs to your curated S3 bucket
+        - S3CrudPolicy:
+            BucketName: !Ref CuratedLakehouseBucket
+        # Least-privilege permissions for Bedrock inference, Guardrail evaluation, and Athena SQL
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:ApplyGuardrail
+              Resource: '*'
+            - Effect: Allow
+              Action:
+                - athena:StartQueryExecution
+                - athena:GetQueryExecution
+                - athena:GetQueryResults
+                - glue:GetDatabase
+                - glue:GetTable
+                - glue:GetPartitions
+              Resource: '*'
+
+  # CloudWatch Log Group for Text-to-SQL observability with 7-day retention
+  TextToSqlLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/fhir-text-to-sql-${EnvironmentName}'
+      RetentionInDays: 7
+
+# ==============================================================================
+# OUTPUTS: Key resource identifiers printed after `sam deploy` finishes
+# ==============================================================================
+Outputs:
+  RawBucketName:
+    Description: S3 bucket for uploading raw Synthea FHIR JSON bundles
+    Value: !Ref RawFhirBucket
+  CuratedBucketName:
+    Description: S3 bucket storing Hive-partitioned Parquet tables
+    Value: !Ref CuratedLakehouseBucket
+  AuditTableName:
+    Description: DynamoDB table tracking file ingestion status and ETags
+    Value: !Ref IngestAuditTable
+  TextToSqlFunctionUrl:
+    Description: IAM-authenticated HTTPS endpoint for the Text-to-SQL Lambda
+    Value: !GetAtt TextToSqlFunctionUrl.FunctionUrl
+  GuardrailId:
+    Description: Amazon Bedrock PII/PHI Guardrail ID
+    Value: !Ref ClinicalLakehouseGuardrail

@@ -1,0 +1,14 @@
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "fhir-lakehouse-dev"
+resolve_s3 = true
+s3_prefix = "fhir-lakehouse-dev"
+region = "us-east-2"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = "EnvironmentName=\"dev\""
+image_repositories = []
+
+[default.global.parameters]
+region = "us-east-2"
