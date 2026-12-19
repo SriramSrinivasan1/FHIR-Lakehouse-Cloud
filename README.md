@@ -20,7 +20,7 @@ An end-to-end cloud pipeline that takes raw patient records, cleans them automat
 
 ## 🎯 The Problem
 
-Health systems share patient records in a standard format called **FHIR**, where each patient's full history (visits, diagnoses, prescriptions, labs) arrives as one large nested file. That works for looking up one patient, but it's slow and painful when a care team wants answers across *all* patients:
+Health systems share patient records in a standard format called **FHIR** (Fast Healthcare Interoperability Resources) where each patient's full history (visits, diagnoses, prescriptions, labs) arrives as one large nested file. That works for looking up one patient, but it's slow and painful when a care team wants answers across *all* patients:
 
 - Which chronic conditions are most common, and how do patients' lab results compare?
 - What share of hypertension patients are on first-line medications?
