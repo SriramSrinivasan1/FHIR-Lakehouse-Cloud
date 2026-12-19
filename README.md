@@ -1,4 +1,4 @@
-# 🩺 Serverless FHIR Data Lakehouse & Conversational Clinical BI on AWS
+# 🩺 Ask Your Patient Data: AI-Powered Clinical Analytics on AWS
 
 ![AWS](https://img.shields.io/badge/AWS-us--east--2-FF9900?logo=amazonwebservices&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
@@ -48,7 +48,7 @@ Uploading patient files to Amazon S3 automatically triggers an AWS Lambda functi
 **2. Make the data queryable at no extra cost.**
 Amazon Athena reads the tables directly from S3 with plain SQL. New data is picked up automatically, with no extra cataloging jobs to run or pay for.
 
-![Athena query editor showing the four partitioned tables](docs/agent%20summary%20output/athena_tables.png)
+![Athena query editor showing the four partitioned tables](docs/agent%20summary%20output/aws%20demo.png)
 
 **3. Clean up the clinical noise.**
 Three saved views prepare the data for analysis: one keeps only chronic conditions (dropping short-term illnesses like colds), one simplifies medication names (`Lisinopril 10 MG Oral Tablet` → `Lisinopril`), and one keeps only each patient's most recent lab result.
