@@ -10,7 +10,7 @@ A cloud pipeline that takes raw patient records, cleans them automatically, and 
 
 **112 synthetic patients · 3,418 diagnoses · 3,221 prescriptions · 34,024 lab & vital readings**
 
-![Clinical Data Lakehouse Assistant](docs/images/chatbot_1.png)
+![Clinical Data Lakehouse Assistant](docs/chatbot%20demo%20output/chatbot%201.png)
 
 > All patient records are 100% synthetic, generated with [Synthea™](https://synthetichealth.github.io/synthea/). No real patient data is used.
 
@@ -48,7 +48,7 @@ Uploading patient files to Amazon S3 automatically triggers an AWS Lambda functi
 **2. Make the data queryable at no extra cost.**
 Amazon Athena reads the tables directly from S3 with plain SQL. New data is picked up automatically, with no extra cataloging jobs to run or pay for.
 
-![Athena query editor showing the four partitioned tables](docs/images/athena_tables.png)
+![Athena query editor showing the four partitioned tables](docs/agent%20summary%20output/athena_tables.png)
 
 **3. Clean up the clinical noise.**
 Three saved views prepare the data for analysis: one keeps only chronic conditions (dropping short-term illnesses like colds), one simplifies medication names (`Lisinopril 10 MG Oral Tablet` → `Lisinopril`), and one keeps only each patient's most recent lab result.
@@ -56,7 +56,7 @@ Three saved views prepare the data for analysis: one keeps only chronic conditio
 **4. Ask questions in plain English.**
 Claude (on Amazon Bedrock) turns the question into a SQL query, runs it on Athena, and writes a short plain-English answer from the results. A Streamlit chat app puts it all in a simple interface, with an optional panel to see the SQL and how long each step took.
 
-![Example answer from the assistant](docs/images/chatbot_2.png)
+![Example answer from the assistant](docs/chatbot%20demo%20output/chatbot%202.png)
 
 ---
 
@@ -70,8 +70,8 @@ The same pipeline also runs straight from the command line, in two versions:
 Example: *"Break down the number of patients with anemia by gender and show their average age."*
 
 <p align="center">
-  <img src="docs/images/agent_sql_q3.png" alt="text_to_sql.py output: generated SQL and results" width="49%">
-  <img src="docs/images/agent_code_output_q3.png" alt="text_to_sql_agent.py output: plain-English answer and metrics" width="49%">
+  <img src="docs/sql%20query%20output/agent%20sql%20q3.png" alt="text_to_sql.py output: generated SQL and results" width="49%">
+  <img src="docs/agent%20summary%20output/agent%20code%20output%20q3.png" alt="text_to_sql_agent.py output: plain-English answer and metrics" width="49%">
 </p>
 
 ---
@@ -98,7 +98,7 @@ An automated test suite checks the assistant against 12 clinical questions with 
 <details>
 <summary>📋 View the full test run</summary>
 
-![Evaluation scorecard](docs/images/eval_suite.png)
+![Evaluation scorecard](docs/agent%20summary%20output/eval%20suite.png)
 
 </details>
 
@@ -113,7 +113,7 @@ Every answer in the chat app comes with a panel showing the SQL the AI wrote and
 | **Parquet Scanned** | Amount of data read, which drives Athena's cost | 686.9 KB |
 
 <p align="center">
-  <img src="docs/images/chatbot_3.png" alt="Query metrics and generated SQL" width="70%">
+  <img src="docs/chatbot%20demo%20output/chatbot%203.png" alt="Query metrics and generated SQL" width="70%">
 </p>
 
 ---
@@ -185,6 +185,8 @@ fhir-lakehouse-ingest/
 │   ├── eval_suite.py          # Automated accuracy & safety tests
 │   └── eval_results.json      # Latest test results
 │
-└── docs/
-    └── images/                # Screenshots used in this README
+└── docs/                      # Screenshots used in this README
+    ├── chatbot demo output/
+    ├── sql query output/
+    └── agent summary output/
 ```
