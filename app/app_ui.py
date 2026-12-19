@@ -10,12 +10,7 @@ WHAT IT DOES:
 
 import pandas as pd
 import streamlit as st
-import sys
-from pathlib import Path
-
-# Lets this file import from the agent/ folder when run from anywhere
-sys.path.append(str(Path(__file__).resolve().parents[1]))
-from agent.text_to_sql_agent import generate_sql, run_athena_query, summarize_results
+from text_to_sql_agent import generate_sql, run_athena_query, summarize_results
 
 # 1. Page Configuration
 st.set_page_config(
