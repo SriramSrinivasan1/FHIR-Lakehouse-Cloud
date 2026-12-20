@@ -14,7 +14,7 @@ A cloud pipeline that takes raw patient records, cleans them automatically, and 
  
 > All patient records are 100% synthetic, generated with [Synthea™](https://synthetichealth.github.io/synthea/). No real patient data is used.
  
-🎥 **[Watch the 5-Minute Walkthrough](#)** *(Add your Loom link here)*
+🎥 **[Watch the 5-Minute Walkthrough](https://www.loom.com/share/edca027deda54feea7afeeb4e6fa254c)**
  
 ---
  
