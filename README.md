@@ -41,23 +41,26 @@ flowchart LR
     D --> F
     F --> G[Plain-English<br/>answer]
 ```
- 
-**1. Drop files in, and they process themselves.**
-Uploading patient files to Amazon S3 automatically triggers an AWS Lambda function that flattens each record into four tables (patients, conditions, medications, observations) and saves them in a fast, compressed format (Parquet). A DynamoDB log makes sure the same file is never processed twice.
- 
-**2. Make the data queryable at no extra cost.**
-Amazon Athena reads the tables directly from S3 with plain SQL. New data is picked up automatically, with no extra cataloging jobs to run or pay for.
- 
+
+The pipeline follows a Medallion Architecture (Bronze → Silver → Gold) paired with a clinical star-schema model to turn nested patient files into reliable, query-ready tables:
+
+**1. Bronze Layer: Drop files in, and they process themselves.**
+Uploading raw HL7 FHIR R4 patient files to Amazon S3 automatically triggers an AWS Lambda function (lambdas/app.py). A DynamoDB log checks file fingerprints (ETags) to guarantee idempotency so the same file is never processed twice.
+
+**2. Silver Layer: Flatten into a star schema with automated quality checks.**
+Lambda flattens each nested record into a relational star schema—a central patients dimension table linked to conditions, medications, and observations fact tables. Before writing compressed Parquet files partitioned by ingest_date, automated data quality assertions verify primary-key uniqueness, non-null patient IDs, referential integrity, and valid numeric lab values. Amazon Athena reads these Silver tables directly from S3 with zero extra cataloging jobs.
+
+**3. Gold Layer: Clean up the clinical noise.**
+Three curated Athena SQL views (sql/02_create_views.sql) standardize the data for downstream analytics and AI: one keeps only chronic conditions (dropping short-term illnesses like colds), one simplifies medication names (Lisinopril 10 MG Oral Tablet → Lisinopril), and one isolates each patient's most recent lab result.
+
 ![Athena query editor showing the four partitioned tables](docs/agent%20summary%20output/aws%20demo.png)
- 
-**3. Clean up the clinical noise.**
-Three saved views prepare the data for analysis: one keeps only chronic conditions (dropping short-term illnesses like colds), one simplifies medication names (`Lisinopril 10 MG Oral Tablet` → `Lisinopril`), and one keeps only each patient's most recent lab result.
- 
-**4. Ask questions in plain English.**
-Claude (on Amazon Bedrock) turns the question into a SQL query, runs it on Athena, and writes a short plain-English answer from the results. A Streamlit chat app puts it all in a simple interface, with an optional panel to see the SQL and how long each step took.
- 
+
+
+**4. Semantic Layer: Ask questions in plain English.**
+Claude (on Amazon Bedrock) translates plain-English questions into read-only SQL against the Gold views, runs them on Athena, and writes a concise answer. A Streamlit chat app puts it all in a simple interface, with an optional panel showing the generated SQL and step-by-step latency metrics.
+
 ![Example answer from the assistant](docs/chatbot%20demo%20output/chatbot%202.png)
- 
+
 ---
  
 ## 💻 Running from the Terminal
