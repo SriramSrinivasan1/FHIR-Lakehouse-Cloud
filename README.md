@@ -205,7 +205,7 @@ fhir-lakehouse-ingest/
 ├── requirements.txt
 │
 ├── lambdas/                   # Cloud functions deployed to AWS
-│   ├── app.py                 #   Converts uploaded FHIR files into Parquet tables
+│   ├── etl_parser.py          #   Converts uploaded FHIR files into Parquet tables
 │   └── query_handler.py       #   Cloud API for questions, with Bedrock Guardrails
 │
 ├── sql/                       # Run once in Athena
