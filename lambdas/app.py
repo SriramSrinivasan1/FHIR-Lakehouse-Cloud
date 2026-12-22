@@ -1,6 +1,6 @@
 """
 ================================================================================
-FILE: lambdas/app.py (AWS Lambda Medallion Bronze -> Silver FHIR ETL Parser)
+FILE: lambdas/etl_parser.py (AWS Lambda Medallion Bronze -> Silver FHIR ETL Parser)
 WHAT IT DOES:
   Runs automatically whenever a new Synthea FHIR JSON file is uploaded to the
   Bronze raw S3 bucket (`incoming/*.json`).
