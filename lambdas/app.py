@@ -1,16 +1,18 @@
 """
 ================================================================================
-FILE: lambdas/app.py (AWS Lambda FHIR ETL Parser)
+FILE: lambdas/app.py (AWS Lambda Medallion Bronze -> Silver FHIR ETL Parser)
 WHAT IT DOES:
   Runs automatically whenever a new Synthea FHIR JSON file is uploaded to the
-  raw S3 bucket (`incoming/*.json`).
+  Bronze raw S3 bucket (`incoming/*.json`).
 WORKFLOW:
   1. Checks DynamoDB to skip files that have already been processed (idempotency).
-  2. Downloads and flattens nested FHIR JSON into 4 relational tables:
-     patients, conditions, observations, and medications.
-  3. Writes each table as compressed Parquet files partitioned by `ingest_date`
-     into the curated S3 bucket for fast SQL querying in Amazon Athena.
-  4. Logs ingestion status and record counts back to DynamoDB.
+  2. Downloads and flattens nested Bronze FHIR JSON into 4 Silver star-schema
+     tables: patients (dimension) and conditions, observations, medications (facts).
+  3. Runs automated Silver-layer data quality assertions (primary-key uniqueness,
+     non-null foreign keys, referential integrity, and numeric lab validation).
+  4. Writes each table as compressed Parquet files partitioned by `ingest_date`
+     into the Silver curated S3 bucket for SQL querying in Amazon Athena.
+  5. Logs ingestion status, record counts, and data quality status to DynamoDB.
 ================================================================================
 """
 
@@ -31,14 +33,16 @@ dynamodb = boto3.resource("dynamodb")
 CURATED_BUCKET = os.environ["CURATED_BUCKET"]
 AUDIT_TABLE = dynamodb.Table(os.environ["AUDIT_TABLE"])
 
+
 def extract_id(reference_str):
     """Cleans FHIR reference strings (e.g., 'Patient/123' or 'urn:uuid:123' -> '123')."""
     if not reference_str:
         return None
     return reference_str.split("/")[-1].replace("urn:uuid:", "")
 
+
 def parse_bundle(bundle_data, source_file, ingest_date):
-    """Flattens a nested FHIR JSON Bundle into four clean tabular lists."""
+    """Flattens a nested Bronze FHIR JSON Bundle into four Silver tabular lists."""
     patients, conditions, observations, medications = [], [], [], []
     patient_id = None
 
@@ -47,7 +51,7 @@ def parse_bundle(bundle_data, source_file, ingest_date):
         resource = entry.get("resource", {})
         rtype = resource.get("resourceType")
 
-        # 1. Extract Patient demographics
+        # 1. Extract Patient dimension records
         if rtype == "Patient":
             patient_id = resource.get("id")
             names = resource.get("name", [{}])
@@ -69,7 +73,7 @@ def parse_bundle(bundle_data, source_file, ingest_date):
                 "ingest_date": ingest_date,
             })
 
-        # 2. Extract Diagnoses / Conditions (e.g., Type 2 Diabetes, Hypertension)
+        # 2. Extract Diagnoses / Conditions fact records (e.g., Type 2 Diabetes, Hypertension)
         elif rtype == "Condition":
             coding = resource.get("code", {}).get("coding", [{}])[0]
             clin_status = resource.get("clinicalStatus", {}).get("coding", [{}])[0]
@@ -85,7 +89,7 @@ def parse_bundle(bundle_data, source_file, ingest_date):
                 "ingest_date": ingest_date,
             })
 
-        # 3. Extract Lab Results & Vitals (e.g., HbA1c, BMI, Blood Pressure)
+        # 3. Extract Lab Results & Vitals fact records (e.g., HbA1c, BMI, Blood Pressure)
         elif rtype == "Observation":
             coding = resource.get("code", {}).get("coding", [{}])[0]
             val_qty = resource.get("valueQuantity", {})
@@ -101,7 +105,7 @@ def parse_bundle(bundle_data, source_file, ingest_date):
                 "ingest_date": ingest_date,
             })
 
-        # 4. Extract Prescriptions / Medications
+        # 4. Extract Prescriptions / Medications fact records
         elif rtype == "MedicationRequest":
             coding = resource.get("medicationCodeableConcept", {}).get("coding", [{}])[0]
             medications.append({
@@ -121,6 +125,59 @@ def parse_bundle(bundle_data, source_file, ingest_date):
         "observations": observations,
         "medications": medications,
     }
+
+
+def validate_silver_tables(parsed, source_file):
+    """
+    Runs automated Silver-layer data quality assertions prior to Parquet serialization.
+    Logs structured validation metrics to CloudWatch without altering downstream schemas.
+    """
+    patients_df = pd.DataFrame(parsed["patients"])
+    conditions_df = pd.DataFrame(parsed["conditions"])
+    observations_df = pd.DataFrame(parsed["observations"])
+    medications_df = pd.DataFrame(parsed["medications"])
+
+    valid_patient_ids = set(patients_df["patient_id"].dropna()) if not patients_df.empty else set()
+
+    checks = {
+        "patients_not_empty": len(patients_df) > 0,
+        "patients_unique_pk": patients_df["patient_id"].is_unique if not patients_df.empty else False,
+        "no_null_patient_ids": (
+            (patients_df["patient_id"].notna().all() if not patients_df.empty else False)
+            and (conditions_df["patient_id"].notna().all() if not conditions_df.empty else True)
+            and (observations_df["patient_id"].notna().all() if not observations_df.empty else True)
+            and (medications_df["patient_id"].notna().all() if not medications_df.empty else True)
+        ),
+        "referential_integrity_conditions": (
+            conditions_df["patient_id"].isin(valid_patient_ids).all()
+            if not conditions_df.empty else True
+        ),
+        "referential_integrity_observations": (
+            observations_df["patient_id"].isin(valid_patient_ids).all()
+            if not observations_df.empty else True
+        ),
+        "referential_integrity_medications": (
+            medications_df["patient_id"].isin(valid_patient_ids).all()
+            if not medications_df.empty else True
+        ),
+        "valid_numeric_observations": (
+            pd.to_numeric(observations_df["value"].dropna(), errors="coerce").notna().all()
+            if not observations_df.empty and "value" in observations_df else True
+        ),
+    }
+
+    failed_checks = [name for name, passed in checks.items() if not passed]
+    dq_report = {
+        "layer": "SILVER_VALIDATION",
+        "source_file": source_file,
+        "status": "PASS" if not failed_checks else "WARN",
+        "checks_passed": f"{len(checks) - len(failed_checks)}/{len(checks)}",
+        "failed_checks": failed_checks,
+        "row_counts": {table: len(rows) for table, rows in parsed.items()},
+    }
+    print(f"DATA_QUALITY_REPORT: {json.dumps(dq_report)}")
+    return dq_report
+
 
 def write_parquet(records, table_name, ingest_date):
     """Converts a list of dicts into a DataFrame and writes a Hive-partitioned Parquet file to S3."""
